@@ -11,6 +11,7 @@ log_task "开始【部署 kube-apiserver v${KUBE_VERSION} 服务】"
 
 # ------------------------- 下载并安装 kube-apiserver 可执行文件 -------------------------
 log_msg "【Step 1】下载并安装 kube-apiserver 可执行文件"
+K8S_BIN="/usr/local/bin/kube-apiserver"
 K8S_TAR="kubernetes-server-linux-amd64.tar.gz"
 K8S_DIR="kubernetes/server/bin"
 K8S_ABSOLUTE_TAR="${SCRIPT_DIR}/${K8S_TAR}"
@@ -18,19 +19,23 @@ K8S_ABSOLUTE_DIR="${SCRIPT_DIR}/${K8S_DIR}"
 K8S_ABSOLUTE_BIN="${SCRIPT_DIR}/${K8S_DIR}/kube-apiserver"
 K8S_DOWNLOAD_URL="https://dl.k8s.io/v${KUBE_VERSION}/${K8S_TAR}"
 
-if [ ! -f "${K8S_ABSOLUTE_BIN}" ]; then
+if [ ! -f "${K8S_BIN}" ]; then
+  if [ ! -f "${K8S_ABSOLUTE_BIN}" ]; then
     if [ ! -f "${K8S_ABSOLUTE_TAR}" ]; then
-        log_msg "下载 Kubernetes ${KUBE_VERSION} 可执行文件压缩包 ${K8S_TAR} 到 ${SCRIPT_DIR}"
-        wget -P ${SCRIPT_DIR} "${K8S_DOWNLOAD_URL}"
+      log_msg "下载 Kubernetes ${KUBE_VERSION} 可执行文件压缩包 ${K8S_TAR} 到 ${SCRIPT_DIR}"
+      wget -P ${SCRIPT_DIR} "${K8S_DOWNLOAD_URL}"
     fi
 
-    log_msg "解压 Kubernetes ${KUBE_VERSION} 可执行文件"
+    log_msg "解压 Kubernetes ${KUBE_VERSION} 可执行文件压缩包"
     tar -C ${SCRIPT_DIR} -xzf ${K8S_ABSOLUTE_TAR}
-fi
+  fi
 
-log_msg "安装 Kubernetes ${KUBE_VERSION} 可执行文件【kube-apiserver】，并设置权限"
-install -m 755 ${K8S_ABSOLUTE_BIN} /usr/local/bin/
-log_success "安装 kube-apiserver 可执行文件完成，路径： ${K8S_ABSOLUTE_BIN}"
+  log_msg "安装 Kubernetes ${KUBE_VERSION} 可执行文件【kube-apiserver】，并设置权限"
+  install -m 755 ${K8S_ABSOLUTE_BIN} /usr/local/bin/
+  log_success "安装 kube-apiserver 可执行文件完成，路径：${K8S_BIN}"
+else
+  log_success "kube-apiserver 已安装在 ${K8S_BIN}，跳过安装步骤"
+fi
 
 # ------------------------- 创建 kube-apiserver systemd 服务文件 -------------------------
 log_msg "【Step 2】创建 kube-apiserver systemd 服务文件"

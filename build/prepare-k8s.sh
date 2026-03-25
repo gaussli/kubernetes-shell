@@ -5,6 +5,7 @@ set -e
 SCRIPT_DIR_NAME="$(dirname "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "${SCRIPT_DIR_NAME}/.." && pwd)"
 source "${SCRIPT_DIR}/common/common.sh"
+source "${SCRIPT_DIR}/config/config.sh"
 
 log_task "开始【 Kubernetes 准备】"
 

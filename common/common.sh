@@ -29,6 +29,8 @@ wait_systemd_active() {
     local attempt=0
     local sleep_seconds=2
 
+    sleep $sleep_seconds
+
     log_msg "等待 $1 服务进入 active 状态..."
     while [ $attempt -lt $max_attempts ]; do
         if systemctl is-active --quiet $1; then

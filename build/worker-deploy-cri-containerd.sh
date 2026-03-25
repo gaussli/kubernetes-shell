@@ -5,37 +5,58 @@ set -e
 SCRIPT_DIR_NAME="$(dirname "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "${SCRIPT_DIR_NAME}/.." && pwd)"
 source "${SCRIPT_DIR}/common/common.sh"
+source "${SCRIPT_DIR}/config/config.sh"
 
-echo "========== Kubernetes 部署脚本【配置 CRI】开始 =========="
+log_task "开始【部署 CRI 组件 containerd】"
 
-# ------------------------- 1. 安装 runc 必要依赖 -------------------------
+# ------------------------- 安装 runc 必要依赖 -------------------------
+log_msg "【Step 1】安装 runc 必要依赖"
 dnf install -y libseccomp container-selinux
-echo "必要依赖安装完成"
+log_success "安装 runc 必要依赖完成"
 
-cd /usr/local/src
-# ------------------------- 2. 安装 runc -------------------------
-echo ">>> 安装 runc"
-RUNC_VERSION="1.1.12"
-if [ ! -f "runc.amd64" ]; then
-	wget "https://github.com/opencontainers/runc/releases/download/v${RUNC_VERSION}/runc.amd64"
+# ------------------------- 下载并安装 runc 可执行文件 -------------------------
+log_msg "【Step 2】下载并安装 runc 可执行文件"
+RUNC_ABSOLUTE_BIN="${SCRIPT_DIR}/runc.amd64"
+RUNC_DOWNLOAD_URL="https://github.com/opencontainers/runc/releases/download/v${RUNC_VERSION}/runc.amd64"
+
+if [ ! -f "${RUNC_ABSOLUTE_BIN}" ]; then
+  log_msg "下载 runc v${RUNC_VERSION} 可执行文件到 ${SCRIPT_DIR}"
+  wget -P ${SCRIPT_DIR} "${RUNC_DOWNLOAD_URL}"
 fi
-install -m 755 runc.amd64 /usr/local/sbin/runc
-echo "runc ${RUNC_VERSION} 安装完成"
 
-# ------------------------- 3. 安装 containerd -------------------------
-echo ">>> 安装 containerd 1.7.7"
-CONTAINERD_VERSION="1.7.7"
+log_msg "安装 runc v${RUNC_VERSION} 可执行文件，并设置权限"
+install -m 755 ${RUNC_ABSOLUTE_BIN} /usr/local/sbin/runc
+log_success "安装 runc v${RUNC_VERSION} 可执行文件完成，路径：/usr/local/sbin/runc"
+
+# ------------------------- 下载并安装 containerd 可执行文件 -------------------------
+log_msg "【Step 3】下载并安装 containerd 可执行文件"
+CONTAINERD_BIN="/usr/local/bin/containerd"
 CONTAINERD_TAR="containerd-${CONTAINERD_VERSION}-linux-amd64.tar.gz"
-if [ ! -f "${CONTAINERD_TAR}" ]; then
-	wget "https://github.com/containerd/containerd/releases/download/v${CONTAINERD_VERSION}/${CONTAINERD_TAR}"
-fi
-tar -C /usr/local -xzf ${CONTAINERD_TAR}
+CONTAINERD_ABSOLUTE_TAR="${SCRIPT_DIR}/${CONTAINERD_TAR}"
+CONTAINERD_DOWNLOAD_URL="https://github.com/containerd/containerd/releases/download/v${CONTAINERD_VERSION}/${CONTAINERD_TAR}"
 
+if [ ! -f "${CONTAINERD_BIN}" ]; then
+    if [ ! -f "${CONTAINERD_ABSOLUTE_TAR}" ]; then
+        log_msg "下载 containerd v${CONTAINERD_VERSION} 可执行文件压缩包 ${CONTAINERD_TAR} 到 ${SCRIPT_DIR}"
+        wget -P ${SCRIPT_DIR} "${CONTAINERD_DOWNLOAD_URL}"
+    fi
+
+    log_msg "解压 containerd v${CONTAINERD_VERSION} 可执行文件压缩包 ${CONTAINERD_TAR} 到 /usr/local"
+    tar -C /usr/local -xzf ${CONTAINERD_ABSOLUTE_TAR}
+else
+    log_success "containerd 已安装在 ${CONTAINERD_BIN}，跳过安装步骤"
+fi
+
+# ------------------------- 配置 containerd cgroup 驱动 -------------------------
+log_msg "【Step 4】配置 containerd cgroup 驱动"
 # 生成默认配置并修改 cgroup 驱动为 systemd
 mkdir -p /etc/containerd
 containerd config default > /etc/containerd/config.toml
 sed -i 's/SystemdCgroup = false/SystemdCgroup = true/g' /etc/containerd/config.toml
+log_success "配置 containerd cgroup 驱动完成，已设置为 systemd"
 
+# ------------------------- 配置 containerd config_path 属性（用于 certs.d 目录配置镜像加速） -------------------------
+log_msg "【Step 5】配置 containerd config_path 属性（用于 certs.d 目录配置镜像加速）"
 # 启用 config_path（用于 certs.d 目录配置镜像加速）
 if grep -q "config_path =" /etc/containerd/config.toml; then
     sed -i 's|#\(config_path = ""\)|\1|' /etc/containerd/config.toml
@@ -43,9 +64,13 @@ if grep -q "config_path =" /etc/containerd/config.toml; then
 else
     sed -i '/\[plugins."io.containerd.grpc.v1.cri".registry\]/a \    config_path = "/etc/containerd/certs.d"' /etc/containerd/config.toml
 fi
+log_success "配置 containerd config_path 属性完成，已设置为 /etc/containerd/certs.d"
 
+# ------------------------- 配置 containerd 镜像加速（DaoCloud 代理） -------------------------
+log_msg "【Step 6】配置 containerd 镜像加速（DaoCloud 代理）"
 # 创建 certs.d 目录
 mkdir -p /etc/containerd/certs.d
+log_success "创建 containerd certs.d 目录完成"
 
 # 配置镜像加速（DaoCloud 代理）
 echo ">>> 配置镜像加速"
@@ -71,8 +96,10 @@ server = "https://${registry}"
   capabilities = ["pull", "resolve"]
 EOF
 done
+log_success "配置 containerd 镜像加速完成，已配置 DaoCloud 代理"
 
-# 创建 containerd systemd 服务文件
+# ------------------------- 配置 containerd systemd 服务文件 -------------------------
+log_msg "【Step 7】配置 containerd systemd 服务文件"
 cat > /etc/systemd/system/containerd.service << EOF
 # Copyright The containerd Authors.
 #
@@ -117,10 +144,17 @@ OOMScoreAdjust=-999
 [Install]
 WantedBy=multi-user.target
 EOF
+log_success "配置 containerd systemd 服务文件完成，路径：/etc/systemd/system/containerd.service"
 
+# ------------------------- 启动 containerd systemd 服务 -------------------------
+log_msg "【Step 8】启动 containerd systemd 服务"
 systemctl daemon-reload
 systemctl enable containerd
-systemctl restart containerd
-echo "containerd ${CONTAINERD_VERSION} 已安装并启动"
+systemctl start containerd
+log_success "启动 containerd systemd 服务完成"
 
-echo "========== Kubernetes 部署脚本【配置 CRI】完成 =========="
+# ------------------------- 等待 containerd systemd 服务启动 -------------------------
+log_msg "【Step 9】等待 containerd systemd 服务启动"
+wait_systemd_active "containerd"
+
+log_task "完成【部署 CRI 组件 containerd】"
